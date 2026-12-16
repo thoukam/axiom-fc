@@ -1,0 +1,13 @@
+# Binaires et fichiers objets C
+*.o
+*.out
+*.so
+*.a
+build/
+axiom_sim
+test_axiom
+.venv/
+# Éditeurs et OS
+.vscode/
+.DS_Store
+.github/

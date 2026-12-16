@@ -1,0 +1,129 @@
+# Documentation Axiom FC
+
+Ce guide décrit l'état réel du dépôt : un contrôleur vertical en C, une interface HAL et un modèle de simulation local à un seul axe. L'architecture est conçue pour accueillir d'autres plateformes, mais il n'y a pas encore de pilote de carte, de RTOS ni de connexion à Gazebo ou MuJoCo.
+
+Les [diagrammes d'architecture](../.github/modernize/assessment/engines/facts/architecture-diagram.md) donnent une vue visuelle des composants et de leurs échanges.
+
+## Démarrage rapide
+
+Prérequis : `make` et un compilateur C compatible avec le code du projet, par exemple GCC.
+
+```sh
+make
+./axiom_sim
+```
+
+Ou directement :
+
+```sh
+make run
+```
+
+La simulation effectue 2 500 pas de 2 ms, soit 5 secondes de temps simulé. Elle affiche l'altitude, la vitesse verticale estimée et la poussée demandée toutes les 0,5 seconde. La durée simulée n'est pas synchronisée avec l'horloge réelle de l'ordinateur.
+
+Exécuter les tests automatisés avec :
+
+```sh
+make test
+```
+
+Les tests couvrent la cadence de 500 Hz, le contrôle d'altitude, les estimateurs verticaux et d'attitude, le filtrage complémentaire, les entrées invalides, la singularité Euler et les bornes du mélangeur.
+
+## Organisation du dépôt
+
+| Chemin | Rôle actuel |
+|---|---|
+| `firmware/include/axm_types.h` | Constantes et types partagés pour capteurs, état, consigne et commandes. |
+| `firmware/include/axm_hal.h` | Contrat portable pour lire les capteurs, écrire les moteurs et lire le temps. |
+| `firmware/include/axm_estimator.h` | Interface de l'estimateur d'état et état interne de son historique. |
+| `firmware/include/axm_attitude_estimator.h` | Interface de l'estimateur d'attitude complémentaire. |
+| `firmware/include/axm_controller.h` | Interface du contrôleur. |
+| `firmware/src/axm_estimator.c` | Estimation verticale à partir de l'altitude et des horodatages. |
+| `firmware/src/axm_attitude_estimator.c` | Filtre complémentaire pour le roulis, le tangage et le lacet. |
+| `firmware/src/axm_controller.c` | Contrôleur proportionnel-dérivé d'altitude. |
+| `sim/axm_hal_sim.c` | Implémentation de la HAL et modèle vertical de la simulation. |
+| `sim/axm_hal_sim.h` | Fonctions spécifiques pour initialiser et avancer la simulation et répartir la poussée verticale. |
+| `sim/sim_main.c` | Boucle d'exécution, orchestration des estimateurs et affichage des résultats. |
+| `tests/test_controller.c` | Tests du contrôleur, des limites moteur et de la cadence. |
+| `tests/test_estimator.c` | Tests de l'estimation verticale et des horodatages. |
+| `tests/test_attitude_estimator.c` | Tests de l'attitude, du filtrage et des entrées IMU invalides. |
+| `Makefile` | Compilation de l'exécutable `axiom_sim` et cible `run`. |
+
+## Architecture et flux d'exécution
+
+Le contrat HAL de [axm_hal.h](../firmware/include/axm_hal.h) sépare les appels du programme de leur implémentation. La simulation fournit ces fonctions dans `sim/axm_hal_sim.c`. Une future carte pourra fournir une autre implémentation sans placer ses pilotes dans le contrôleur.
+
+À chaque itération de la boucle :
+
+1. `sim_main.c` demande un échantillon à `axm_hal_read_sensors`.
+2. `axm_estimator_update` valide l'altitude et estime la vitesse verticale avec le temps écoulé depuis le dernier échantillon valide.
+3. `axm_attitude_estimator_update` intègre les vitesses du gyroscope et corrige le roulis et le tangage à partir de l'accéléromètre lorsque sa norme est compatible avec la gravité.
+4. `axm_controller_update` compare l'état estimé à la consigne d'altitude et calcule une poussée verticale demandée.
+5. Le mélangeur de simulation convertit cette poussée en une commande normalisée identique sur les quatre moteurs.
+6. La HAL reçoit ces commandes ; le pas du modèle simule la gravité, la poussée et le contact avec le sol.
+7. La HAL avance son horloge simulée de 2 ms.
+
+Les types distinguent les données brutes de capteurs (`axm_sensors_t`), l'état estimé (`axm_state_t`), la consigne (`axm_setpoint_t`), la sortie intermédiaire du contrôleur (`axm_control_output_t`) et les commandes moteurs (`axm_motors_t`). La sortie intermédiaire est exprimée en accélération de poussée (m/s²), tandis que les commandes moteurs sont normalisées entre 0 et 1.
+
+## Cadence et unités
+
+La cadence commune est définie par `AXM_LOOP_HZ`, actuellement à 500 Hz. `AXM_DT_SEC` en déduit un pas de 0,002 s. Le modèle physique et l'estimation utilisent ce même pas. L'horloge HAL expose le temps en millisecondes et avance de 2 ms par pas à cette cadence.
+
+Le modèle utilise `AXM_GRAVITY` pour la gravité et `AXM_MAX_THRUST_ACCEL_MPS2` pour convertir les commandes moteurs normalisées en poussée simulée. Cette limite de poussée est provisoire : elle ne représente pas encore un moteur, une hélice ou un véhicule calibré.
+
+## Repères et conventions
+
+Les vecteurs et angles suivent des conventions communes afin d'éviter les changements de signe ou d'axe entre capteurs, estimateur, contrôleur et simulateur.
+
+| Donnée | Repère et convention |
+|---|---|
+| Repère monde | ENU : X vers l'est, Y vers le nord, Z vers le haut. |
+| Repère corps | FLU : X vers l'avant, Y vers la gauche, Z vers le haut. |
+| Altitude et vitesse verticale | Axe Z du monde ; altitude et vitesse positives vers le haut. |
+| Gyroscope | Vitesse angulaire dans le repère corps FLU, rad/s. |
+| Accéléromètre | Force spécifique dans le repère corps FLU, m/s². Au repos à plat, l'axe Z mesure une force spécifique positive. |
+| Attitude | Angles d'Euler yaw-pitch-roll, ordre ZYX, en radians ; rotations positives selon la règle de la main droite. |
+| Commandes moteurs | Ordre M1 avant-droit, M2 arrière-droit, M3 arrière-gauche, M4 avant-gauche ; valeurs normalisées de 0 à 1. |
+
+L'estimateur vertical utilise `AXM_SENSOR_STATUS_ALTITUDE_OK`. L'estimateur d'attitude utilise `AXM_SENSOR_STATUS_IMU_OK`. Ils mettent à jour séparément les champs concernés de `axm_state_t`.
+
+## Estimateur vertical
+
+`axm_estimator_update` reçoit les mesures et l'horodatage HAL en millisecondes. Au premier échantillon valide, il initialise l'altitude et met la vitesse verticale à zéro. Ensuite, il calcule la vitesse par différence d'altitude divisée par le temps écoulé réel entre les échantillons valides. La soustraction non signée des horodatages permet le débordement normal du compteur.
+
+La fonction renvoie `false` si les arguments sont invalides, si le capteur d'altitude n'est pas valide, si l'altitude n'est pas finie ou si l'horodatage est dupliqué. Dans ces cas, elle ne modifie ni l'état de sortie ni sa référence précédente. Cette estimation n'est pas filtrée et ne constitue pas encore une fusion IMU/baromètre.
+
+## Estimateur d'attitude
+
+`axm_attitude_estimator_update` utilise les taux angulaires du gyroscope exprimés dans le repère corps FLU et le même horodatage HAL. Il intègre les vitesses du gyroscope avec les équations cinématiques d'Euler ZYX, puis applique un filtre complémentaire au roulis et au tangage. Le lacet est uniquement intégré à partir du gyroscope : sans magnétomètre ou autre référence, il dérive et son cap absolu n'est pas observable.
+
+La correction accéléromètre n'est appliquée que si la norme de la force spécifique est à moins de 20 % de `AXM_GRAVITY`. Cela limite les erreurs pendant les accélérations linéaires, sans les éliminer complètement. La constante de temps du filtre est de 0,5 s. L'estimateur rejette un IMU invalide, un taux non fini, un horodatage dupliqué ou un tangage proche de la singularité Euler. Les angles produits sont une estimation de prototype, pas une solution calibrée ou validée en vol.
+
+## Comportement actuellement implémenté
+
+- Le contrôleur ne régule que l'altitude. Il utilise un terme proportionnel sur l'erreur d'altitude (`kp = 4`) et un terme dérivé sur la vitesse verticale (`kd = 3`).
+- L'estimateur vertical est maintenant un module firmware indépendant ; il dérive la vitesse à partir des mesures d'altitude valides et de l'horloge HAL.
+- L'estimateur d'attitude est indépendant et calcule roulis, tangage et lacet ; le contrôleur actuel n'utilise pas encore ces angles.
+- La commande de poussée est bornée entre 0 et `AXM_MAX_THRUST_ACCEL_MPS2`.
+- Le modèle simule uniquement la dynamique verticale : poussée, gravité et sol à l'altitude zéro.
+- Le modèle simplifié ne simule pas les forces de contact mesurées par un accéléromètre lorsque le drone repose au sol.
+- Les quatre commandes moteurs sont identiques. Il n'y a pas encore de stabilisation en roulis, tangage ou lacet, ni de mélangeur de vol complet.
+- L'estimation de vitesse par différence d'altitude est simple et non filtrée. Elle convient au modèle déterministe actuel, pas directement aux mesures bruitées d'une IMU réelle.
+- La simulation ne fait pas tourner le drone en attitude et ne fournit donc pas encore de scénarios de validation pour le filtre d'attitude.
+
+## Limites et sécurité
+
+Cette simulation est un premier banc de développement logiciel, pas une preuve de sûreté ni un firmware prêt à flasher. Elle n'intègre pas de contrôleur d'attitude, de modèle 6 degrés de liberté, de dynamique moteur/hélice, de saturation réaliste, de watchdog, d'armement, de failsafe ou de validation des capteurs. Les commandes égales aux quatre moteurs ne permettent pas de contrôler une attitude.
+
+La HAL actuelle n'a qu'une implémentation de simulation. Le fait que le contrat soit portable ne signifie pas que des pilotes ou des paramètres pour une carte réelle existent déjà. Toute intégration matérielle devra être calibrée, testée sans hélices puis validée avec des procédures de sécurité appropriées.
+
+## Étapes de développement envisagées
+
+1. Étendre les tests automatisés au comportement de bout en bout de la boucle et aux erreurs de capteurs.
+2. Valider et calibrer l'estimateur d'attitude avec des données IMU réalistes et des scénarios simulés en rotation.
+3. Développer un modèle plus riche et un adaptateur vers Gazebo ou MuJoCo, en gardant les échanges derrière des interfaces dédiées.
+4. Définir la carte cible et implémenter ses pilotes dans une nouvelle HAL.
+5. Ajouter progressivement le contrôle d'attitude et l'allocation des commandes aux moteurs.
+6. Introduire un RTOS lorsque la plateforme et les besoins de tâches concurrentes seront connus, en gardant le calcul de contrôle indépendant de l'OS.
+
+Chaque étape doit conserver la possibilité de compiler et de tester le cœur de contrôle sur l'hôte avant toute validation matérielle.
