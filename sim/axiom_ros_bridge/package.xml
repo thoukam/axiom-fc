@@ -1,0 +1,20 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>axiom_ros_bridge</name>
+  <version>0.1.0</version>
+  <description>Passerelle ROS 2 pour le firmware embarqué C Axiom-FC</description>
+  <maintainer email="dev@axiom-fc.local">Yves</maintainer>
+  <license>MIT</license>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+
+  <depend>rclcpp</depend>
+  <depend>sensor_msgs</depend>
+  <depend>actuator_msgs</depend>
+  <depend>rosgraph_msgs</depend>
+  <exec_depend>ros_gz_bridge</exec_depend>
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>

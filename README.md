@@ -1,13 +1,30 @@
 # Axiom FC
 
-Firmware de contrôle de vol en C, développé avec une simulation locale. Le projet vise à garder le cœur du firmware indépendant de la plateforme afin de pouvoir ajouter ultérieurement un simulateur externe et une carte réelle.
+Axiom FC est un prototype de contrôleur de vol en C, accompagné de deux environnements de simulation : un modèle vertical autonome et une scène Gazebo reliée à ROS 2. Le cœur C reste séparé des dépendances de plateforme par une interface HAL.
 
-## Démarrer
+## Démarrage rapide
+
+Pour compiler et lancer le modèle vertical local :
 
 ```sh
 make run
 ```
 
-Cette commande compile puis lance la simulation verticale. Pour comprendre l'architecture actuelle, les limites du modèle et les prochaines étapes, consulter le [guide du projet](docs/README.md) et les [diagrammes d'architecture](.github/modernize/assessment/engines/facts/architecture-diagram.md).
+Pour lancer les tests du cœur C :
 
-Lancer les tests automatisés avec `make test`.
+```sh
+make test
+```
+
+Le paquet ROS 2 et les modèles sont décrits dans le [guide de documentation](docs/README.md). La passerelle ROS 2 actuelle publie un profil de vitesse moteur prédéfini ; elle ne transmet pas encore les données à l'estimateur et au contrôleur C.
+
+## Contenu
+
+- `firmware/` : types, interface HAL, estimateurs vertical et d'attitude, contrôleur d'altitude.
+- `sim/axm_hal_sim.c` et `sim/sim_main.c` : simulation C autonome à un axe.
+- `sim/axiom_ros_bridge/` : paquet ROS 2, configuration du pont `ros_gz_bridge` et lancement Gazebo.
+- `sim/worlds/` et `sim/models/gazebo/` : scène Gazebo et modèle X500.
+- `sim/models/mujoco/` : fichiers de modèle X500 pour MuJoCo, sans intégration d'exécution fournie.
+- `tests/` : tests unitaires du contrôleur et des estimateurs.
+
+Le projet reste expérimental et ne constitue pas un firmware prêt à voler. Voir les [limites et l'état détaillé](docs/README.md#limites-et-sécurité).

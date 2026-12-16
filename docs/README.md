@@ -1,8 +1,6 @@
 # Documentation Axiom FC
 
-Ce guide décrit l'état réel du dépôt : un contrôleur vertical en C, une interface HAL et un modèle de simulation local à un seul axe. L'architecture est conçue pour accueillir d'autres plateformes, mais il n'y a pas encore de pilote de carte, de RTOS ni de connexion à Gazebo ou MuJoCo.
-
-Les [diagrammes d'architecture](../.github/modernize/assessment/engines/facts/architecture-diagram.md) donnent une vue visuelle des composants et de leurs échanges.
+Ce guide décrit l'état actuel du dépôt : un cœur de contrôle en C, un simulateur vertical local, ainsi qu'une scène Gazebo reliée à ROS 2. Des fichiers de modèle MuJoCo sont également présents, mais aucune application ni commande de lancement MuJoCo n'est fournie. Il n'y a pas de pilote pour une carte réelle ni de RTOS.
 
 ## Démarrage rapide
 
@@ -29,6 +27,25 @@ make test
 
 Les tests couvrent la cadence de 500 Hz, le contrôle d'altitude, les estimateurs verticaux et d'attitude, le filtrage complémentaire, les entrées invalides, la singularité Euler et les bornes du mélangeur.
 
+## Simulation Gazebo et ROS 2
+
+Le paquet `sim/axiom_ros_bridge` contient un nœud ROS 2 et une configuration `ros_gz_bridge`. La scène `sim/worlds/axiom_world.sdf` charge un modèle X500 avec les systèmes Gazebo de physique, IMU, pression atmosphérique et moteurs.
+
+Le paquet doit être construit dans un environnement ROS 2 qui fournit `colcon`, `ros_gz_bridge`, Gazebo Sim et les dépendances ROS déclarées dans `package.xml` (`rclcpp`, `sensor_msgs`, `actuator_msgs`). Depuis la racine du dépôt :
+
+```sh
+source /opt/ros/$ROS_DISTRO/setup.bash
+colcon build --base-paths sim/axiom_ros_bridge
+source install/setup.bash
+ros2 launch axiom_ros_bridge sil.launch.py
+```
+
+Le lancement démarre Gazebo, le pont `ros_gz_bridge` et `axm_bridge_node`. Le pont configuré transfère `/clock`, l'IMU vers `/axiom/imu`, la pression vers `/axiom/air_pressure` et les commandes de `/axiom/motor_speed` vers le modèle. Le pas physique Gazebo est de 4 ms (250 Hz), tandis que la boucle du simulateur C est à 2 ms (500 Hz) ; ces cadences ne sont pas reliées par la passerelle actuelle.
+
+**Cette intégration est encore une démonstration de câblage, pas le contrôleur Axiom en boucle fermée.** Le nœud ROS lie la bibliothèque C, mais n'appelle ni ses estimateurs ni son contrôleur. Il publie une séquence de vitesses moteur prédéfinie selon le temps écoulé depuis le premier message IMU. La mesure de pression n'est pas consommée par le nœud. Les noms et formats des commandes suivent le modèle Gazebo et ne sont pas directement les commandes normalisées `0..1` de la HAL C.
+
+La scène importe le plancher et le soleil depuis Gazebo Fuel, ce qui requiert un accès réseau au premier téléchargement si ces ressources ne sont pas en cache. Les modèles MuJoCo sous `sim/models/mujoco/x500/` sont des ressources seules ; le dépôt ne fournit pas de script d'exécution ou d'adaptateur MuJoCo.
+
 ## Organisation du dépôt
 
 | Chemin | Rôle actuel |
@@ -44,6 +61,10 @@ Les tests couvrent la cadence de 500 Hz, le contrôle d'altitude, les estimateur
 | `sim/axm_hal_sim.c` | Implémentation de la HAL et modèle vertical de la simulation. |
 | `sim/axm_hal_sim.h` | Fonctions spécifiques pour initialiser et avancer la simulation et répartir la poussée verticale. |
 | `sim/sim_main.c` | Boucle d'exécution, orchestration des estimateurs et affichage des résultats. |
+| `sim/axiom_ros_bridge/` | Paquet ROS 2 : nœud de commande prédéfinie, pont Gazebo et fichier de lancement SIL. |
+| `sim/worlds/axiom_world.sdf` | Scène Gazebo avec monde, capteurs et modèle X500. |
+| `sim/models/gazebo/` | Modèles Gazebo X500 et ressources associées. |
+| `sim/models/mujoco/x500/` | Fichiers XML et ressources X500 pour MuJoCo, sans lanceur fourni. |
 | `tests/test_controller.c` | Tests du contrôleur, des limites moteur et de la cadence. |
 | `tests/test_estimator.c` | Tests de l'estimation verticale et des horodatages. |
 | `tests/test_attitude_estimator.c` | Tests de l'attitude, du filtrage et des entrées IMU invalides. |
@@ -51,7 +72,7 @@ Les tests couvrent la cadence de 500 Hz, le contrôle d'altitude, les estimateur
 
 ## Architecture et flux d'exécution
 
-Le contrat HAL de [axm_hal.h](../firmware/include/axm_hal.h) sépare les appels du programme de leur implémentation. La simulation fournit ces fonctions dans `sim/axm_hal_sim.c`. Une future carte pourra fournir une autre implémentation sans placer ses pilotes dans le contrôleur.
+Le contrat HAL de [axm_hal.h](../firmware/include/axm_hal.h) sépare les appels du programme C de leur implémentation. Le simulateur local fournit ces fonctions dans `sim/axm_hal_sim.c`. Le nœud ROS 2 est pour l'instant un chemin indépendant : il ne remplace pas cette HAL et n'appelle pas le contrôleur C.
 
 À chaque itération de la boucle :
 
@@ -109,19 +130,19 @@ La correction accéléromètre n'est appliquée que si la norme de la force spé
 - Le modèle simplifié ne simule pas les forces de contact mesurées par un accéléromètre lorsque le drone repose au sol.
 - Les quatre commandes moteurs sont identiques. Il n'y a pas encore de stabilisation en roulis, tangage ou lacet, ni de mélangeur de vol complet.
 - L'estimation de vitesse par différence d'altitude est simple et non filtrée. Elle convient au modèle déterministe actuel, pas directement aux mesures bruitées d'une IMU réelle.
-- La simulation ne fait pas tourner le drone en attitude et ne fournit donc pas encore de scénarios de validation pour le filtre d'attitude.
+- Le simulateur C ne fait pas tourner le drone en attitude et ne fournit donc pas de scénarios de validation pour le filtre d'attitude. Gazebo fournit une scène avec attitude et capteurs, mais son nœud ROS ne ferme pas la boucle avec le contrôleur C.
 
 ## Limites et sécurité
 
-Cette simulation est un premier banc de développement logiciel, pas une preuve de sûreté ni un firmware prêt à flasher. Elle n'intègre pas de contrôleur d'attitude, de modèle 6 degrés de liberté, de dynamique moteur/hélice, de saturation réaliste, de watchdog, d'armement, de failsafe ou de validation des capteurs. Les commandes égales aux quatre moteurs ne permettent pas de contrôler une attitude.
+Le cœur C et son simulateur local constituent un premier banc de développement logiciel, pas une preuve de sûreté ni un firmware prêt à flasher. Le cœur C n'intègre pas de contrôleur d'attitude, d'allocation complète aux moteurs, de watchdog, d'armement ou de failsafe. La scène Gazebo simule un modèle X500 avec moteurs et capteurs, mais elle n'est pas encore pilotée par les estimateurs et le contrôleur C. Les commandes égales aux quatre moteurs dans le simulateur C ne permettent pas de contrôler une attitude.
 
-La HAL actuelle n'a qu'une implémentation de simulation. Le fait que le contrat soit portable ne signifie pas que des pilotes ou des paramètres pour une carte réelle existent déjà. Toute intégration matérielle devra être calibrée, testée sans hélices puis validée avec des procédures de sécurité appropriées.
+La HAL C actuelle n'a qu'une implémentation de simulation. La passerelle ROS 2 est indépendante et n'utilise pas encore le contrôleur C. Le fait que le contrat soit portable ne signifie pas que des pilotes ou des paramètres pour une carte réelle existent déjà. Toute intégration matérielle devra être calibrée, testée sans hélices puis validée avec des procédures de sécurité appropriées.
 
 ## Étapes de développement envisagées
 
 1. Étendre les tests automatisés au comportement de bout en bout de la boucle et aux erreurs de capteurs.
 2. Valider et calibrer l'estimateur d'attitude avec des données IMU réalistes et des scénarios simulés en rotation.
-3. Développer un modèle plus riche et un adaptateur vers Gazebo ou MuJoCo, en gardant les échanges derrière des interfaces dédiées.
+3. Relier la passerelle Gazebo aux interfaces du cœur C, puis valider le modèle et les capteurs avec des scénarios reproductibles. Ajouter un adaptateur MuJoCo si nécessaire.
 4. Définir la carte cible et implémenter ses pilotes dans une nouvelle HAL.
 5. Ajouter progressivement le contrôle d'attitude et l'allocation des commandes aux moteurs.
 6. Introduire un RTOS lorsque la plateforme et les besoins de tâches concurrentes seront connus, en gardant le calcul de contrôle indépendant de l'OS.

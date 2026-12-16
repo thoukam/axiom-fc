@@ -11,3 +11,6 @@ test_axiom
 .vscode/
 .DS_Store
 .github/
+build/
+install/
+log/
