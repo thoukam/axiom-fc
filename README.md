@@ -16,7 +16,7 @@ Pour lancer les tests du cœur C :
 make test
 ```
 
-Le paquet ROS 2 et les modèles sont décrits dans le [guide de documentation](docs/README.md). La passerelle ROS 2 actuelle publie un profil de vitesse moteur prédéfini ; elle ne transmet pas encore les données à l'estimateur et au contrôleur C.
+Le paquet ROS 2 autonome et les modèles sont décrits dans le [guide de documentation](docs/README.md). L'intégration Faucon et son nœud de test ROS 2 sont dans le package parent `faucon_drone`. La passerelle autonome historique publie un profil moteur en boucle ouverte et n'est pas un contrôleur de vol.
 
 ## Contenu
 

@@ -4,6 +4,7 @@
 
 bool run_estimator_tests(void);
 bool run_attitude_estimator_tests(void);
+bool run_mixer_tests(void);
 
 #define CHECK(condition) \
     do { \
@@ -124,5 +125,7 @@ int main(void) {
         return 1;
     }
 
-    return run_estimator_tests() && run_attitude_estimator_tests() ? 0 : 1;
+    return run_estimator_tests() &&
+           run_attitude_estimator_tests() &&
+           run_mixer_tests() ? 0 : 1;
 }

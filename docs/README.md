@@ -44,6 +44,42 @@ Le lancement démarre Gazebo, le pont `ros_gz_bridge` et `axm_bridge_node`. Le p
 
 **Cette intégration est encore une démonstration de câblage, pas le contrôleur Axiom en boucle fermée.** Le nœud ROS lie la bibliothèque C, mais n'appelle ni ses estimateurs ni son contrôleur. Il publie une séquence de vitesses moteur prédéfinie selon le temps écoulé depuis le premier message IMU. La mesure de pression n'est pas consommée par le nœud. Les noms et formats des commandes suivent le modèle Gazebo et ne sont pas directement les commandes normalisées `0..1` de la HAL C.
 
+### Mixer FLU et test ROS 2
+
+Le mixer C (`firmware/src/axm_mixer.c`) prend la poussée totale `T` et les couples FLU `τx, τy, τz`, puis calcule les carrés des vitesses. Avec `qᵢ = ωᵢ²`, `a` le bras, `kf` le coefficient de poussée et `km = kf × moment_constant`, sa matrice directe est :
+
+```text
+[ T  ]   [ kf   kf   kf   kf  ] [ q0 ]
+[ τx ] = [-a kf +a kf +a kf -a kf] [ q1 ]
+[ τy ]   [-a kf +a kf -a kf +a kf] [ q2 ]
+[ τz ]   [-km  -km  +km  +km ] [ q3 ]
+```
+
+Ordre moteur utilisé par le modèle : M0 avant-droite (CCW), M1 arrière-gauche (CCW), M2 avant-gauche (CW), M3 arrière-droite (CW). Ainsi `τx > 0` augmente la poussée à gauche, `τy > 0` augmente la poussée à l'arrière et `τz > 0` augmente celle des moteurs CW. Les vitesses demandées sont `sqrt(qᵢ)`, limitées individuellement entre les bornes configurées ; `saturated` indique qu'au moins un moteur a été limité. Une saturation signifie que la poussée et/ou les couples demandés ne sont plus garantis.
+
+Les valeurs par défaut correspondent au X500 du dépôt : masse 2 kg, bras 0,174 m, `kf = 8.54858e-6`, ratio `km/kf = 0.016` et vitesse max 1000 rad/s. Le stationnaire idéal donne environ 757,5 rad/s par moteur. Ce résultat est calculé à partir du modèle, pas validé en vol ni garanti par le plugin Gazebo.
+
+Le nœud de test ROS 2 est maintenu dans le package parent Faucon (`faucon_drone`), pas dans le sous-module Axiom-FC. Après avoir compilé le workspace Faucon et démarré son monde Gazebo et son pont, lancer le testeur :
+
+```sh
+ros2 run faucon_drone axm_mixer_test_node --ros-args \
+  -p simulation_only_acknowledged:=true \
+  -p enable_actuator_output:=true
+```
+
+Les deux paramètres sont faux par défaut : sans leur activation explicite, le nœud ne publie aucune commande. Par défaut, `test_axis:=all` publie à 50 Hz sur `/axiom/motor_speed` (`actuator_msgs/msg/Actuators`, champ `velocity`, en rad/s) : impulsion de décollage à 1,2 `mg`, freinage vertical à 0,8 `mg`, stationnaire, puis les impulsions roll, pitch et yaw. La durée de décollage par défaut est 0,5 s ; le freinage est calculé pour annuler idéalement la vitesse verticale. Le package `axiom_ros_bridge` du sous-module possède encore une démo historique `axm_bridge_node` qui publie elle aussi des commandes moteur : ne pas lancer cette démo en même temps que le testeur Faucon. Pour commencer, lancer seulement le profil `takeoff` :
+
+```sh
+ros2 run faucon_drone axm_mixer_test_node --ros-args \
+  -p simulation_only_acknowledged:=true \
+  -p enable_actuator_output:=true \
+  -p test_axis:=takeoff
+```
+
+Le profil `takeoff` maintient ensuite le stationnaire 3 s puis publie une commande nulle; le modèle retombera donc après le test. Pour isoler les axes et réinitialiser le modèle entre essais, utiliser `test_axis:=roll`, `pitch` ou `yaw` : chacun effectue d'abord le décollage, puis son impulsion. `test_axis:=hover` reste un test de poussée d'équilibre au sol et ne doit pas être interprété comme un ordre de décollage. Les couples d'axes par défaut sont 0,01 N·m et chaque impulsion dure 0,5 s. Pour observer les valeurs, utiliser dans un autre terminal `ros2 topic echo /axiom/motor_speed`.
+
+Visuellement, vérifier que le profil `takeoff` décolle brièvement, freine la montée puis tient approximativement le stationnaire; vérifier ensuite que le roll positif fait descendre le côté droit, que le pitch positif fait descendre le nez, et que le yaw positif tourne vers la gauche (rotation positive autour de +Z en ENU). Le profil de poussée est une approximation **en boucle ouverte**, sans mesure d'altitude ni contrôleur d'attitude : la hauteur et la stabilité ne sont pas garanties, et la commande finale nulle fera retomber le drone. Réinitialiser le modèle entre les essais. Ce test n'est pas sûr pour un drone matériel, même si les gardes sont activés, et le mixer seul ne constitue pas un firmware de vol.
+
 La scène importe le plancher et le soleil depuis Gazebo Fuel, ce qui requiert un accès réseau au premier téléchargement si ces ressources ne sont pas en cache. Les modèles MuJoCo sous `sim/models/mujoco/x500/` sont des ressources seules ; le dépôt ne fournit pas de script d'exécution ou d'adaptateur MuJoCo.
 
 ## Organisation du dépôt
@@ -55,13 +91,17 @@ La scène importe le plancher et le soleil depuis Gazebo Fuel, ce qui requiert u
 | `firmware/include/axm_estimator.h` | Interface de l'estimateur d'état et état interne de son historique. |
 | `firmware/include/axm_attitude_estimator.h` | Interface de l'estimateur d'attitude complémentaire. |
 | `firmware/include/axm_controller.h` | Interface du contrôleur. |
+| `firmware/include/axm_mixer.h` | Interface du mixer de poussée et couples vers vitesses des moteurs. |
 | `firmware/src/axm_estimator.c` | Estimation verticale à partir de l'altitude et des horodatages. |
 | `firmware/src/axm_attitude_estimator.c` | Filtre complémentaire pour le roulis, le tangage et le lacet. |
 | `firmware/src/axm_controller.c` | Contrôleur proportionnel-dérivé d'altitude. |
+| `firmware/src/axm_mixer.c` | Allocation FLU des couples et saturation des vitesses moteur. |
 | `sim/axm_hal_sim.c` | Implémentation de la HAL et modèle vertical de la simulation. |
 | `sim/axm_hal_sim.h` | Fonctions spécifiques pour initialiser et avancer la simulation et répartir la poussée verticale. |
 | `sim/sim_main.c` | Boucle d'exécution, orchestration des estimateurs et affichage des résultats. |
-| `sim/axiom_ros_bridge/` | Paquet ROS 2 : nœud de commande prédéfinie, pont Gazebo et fichier de lancement SIL. |
+| `sim/axiom_ros_bridge/` | Paquet ROS 2 autonome : pont Gazebo et ancienne démo moteur en boucle ouverte. |
+| `sim/axiom_ros_bridge/src/axm_bridge_node.cpp` | Démo historique ROS 2, indépendante du contrôleur C. |
+| `../../src/axm_mixer_test_node.cpp` | Nœud de test ROS 2 de l'intégration Faucon, situé hors du sous-module. |
 | `sim/worlds/axiom_world.sdf` | Scène Gazebo avec monde, capteurs et modèle X500. |
 | `sim/models/gazebo/` | Modèles Gazebo X500 et ressources associées. |
 | `sim/models/mujoco/x500/` | Fichiers XML et ressources X500 pour MuJoCo, sans lanceur fourni. |
