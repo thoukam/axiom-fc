@@ -22,12 +22,8 @@ add_executable(axm_bridge_node src/axm_bridge_node.cpp)
 target_link_libraries(axm_bridge_node axiom_fw m)
 ament_target_dependencies(axm_bridge_node rclcpp sensor_msgs actuator_msgs)
 
-add_executable(axm_mixer_test_node src/axm_mixer_test_node.cpp)
-target_link_libraries(axm_mixer_test_node axiom_fw m)
-ament_target_dependencies(axm_mixer_test_node rclcpp actuator_msgs)
-
 install(
-  TARGETS axm_bridge_node axm_mixer_test_node
+  TARGETS axm_bridge_node
   DESTINATION lib/${PROJECT_NAME}
 )
 install(DIRECTORY config launch DESTINATION share/${PROJECT_NAME})

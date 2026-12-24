@@ -59,18 +59,18 @@ Ordre moteur utilisé par le modèle : M0 avant-droite (CCW), M1 arrière-gauche
 
 Les valeurs par défaut correspondent au X500 du dépôt : masse 2 kg, bras 0,174 m, `kf = 8.54858e-6`, ratio `km/kf = 0.016` et vitesse max 1000 rad/s. Le stationnaire idéal donne environ 757,5 rad/s par moteur. Ce résultat est calculé à partir du modèle, pas validé en vol ni garanti par le plugin Gazebo.
 
-Après compilation du paquet dans le workspace ROS 2 et démarrage du monde Faucon/Gazebo, lancer **uniquement** le nœud de test (ne pas lancer simultanément `axm_bridge_node`, qui publie lui aussi sur le topic moteur) :
+Le nœud de test ROS 2 est maintenu dans le package parent Faucon (`faucon_drone`), pas dans le sous-module Axiom-FC. Après avoir compilé le workspace Faucon et démarré son monde Gazebo et son pont, lancer le testeur :
 
 ```sh
-ros2 run axiom_ros_bridge axm_mixer_test_node --ros-args \
+ros2 run faucon_drone axm_mixer_test_node --ros-args \
   -p simulation_only_acknowledged:=true \
   -p enable_actuator_output:=true
 ```
 
-Les deux paramètres sont faux par défaut : sans leur activation explicite, le nœud ne publie aucune commande. Par défaut, `test_axis:=all` publie à 50 Hz sur `/axiom/motor_speed` (`actuator_msgs/msg/Actuators`, champ `velocity`, en rad/s) : impulsion de décollage à 1,2 `mg`, freinage vertical à 0,8 `mg`, stationnaire, puis les impulsions roll, pitch et yaw. La durée de décollage par défaut est 0,5 s ; le freinage est calculé pour annuler idéalement la vitesse verticale. Pour commencer, lancer seulement le profil `takeoff` :
+Les deux paramètres sont faux par défaut : sans leur activation explicite, le nœud ne publie aucune commande. Par défaut, `test_axis:=all` publie à 50 Hz sur `/axiom/motor_speed` (`actuator_msgs/msg/Actuators`, champ `velocity`, en rad/s) : impulsion de décollage à 1,2 `mg`, freinage vertical à 0,8 `mg`, stationnaire, puis les impulsions roll, pitch et yaw. La durée de décollage par défaut est 0,5 s ; le freinage est calculé pour annuler idéalement la vitesse verticale. Le package `axiom_ros_bridge` du sous-module possède encore une démo historique `axm_bridge_node` qui publie elle aussi des commandes moteur : ne pas lancer cette démo en même temps que le testeur Faucon. Pour commencer, lancer seulement le profil `takeoff` :
 
 ```sh
-ros2 run axiom_ros_bridge axm_mixer_test_node --ros-args \
+ros2 run faucon_drone axm_mixer_test_node --ros-args \
   -p simulation_only_acknowledged:=true \
   -p enable_actuator_output:=true \
   -p test_axis:=takeoff
@@ -99,8 +99,9 @@ La scène importe le plancher et le soleil depuis Gazebo Fuel, ce qui requiert u
 | `sim/axm_hal_sim.c` | Implémentation de la HAL et modèle vertical de la simulation. |
 | `sim/axm_hal_sim.h` | Fonctions spécifiques pour initialiser et avancer la simulation et répartir la poussée verticale. |
 | `sim/sim_main.c` | Boucle d'exécution, orchestration des estimateurs et affichage des résultats. |
-| `sim/axiom_ros_bridge/` | Paquet ROS 2 : nœud de commande prédéfinie, pont Gazebo et fichier de lancement SIL. |
-| `sim/axiom_ros_bridge/src/axm_mixer_test_node.cpp` | Nœud ROS 2 de test séquentiel du mixer, désactivé par défaut. |
+| `sim/axiom_ros_bridge/` | Paquet ROS 2 autonome : pont Gazebo et ancienne démo moteur en boucle ouverte. |
+| `sim/axiom_ros_bridge/src/axm_bridge_node.cpp` | Démo historique ROS 2, indépendante du contrôleur C. |
+| `../../src/axm_mixer_test_node.cpp` | Nœud de test ROS 2 de l'intégration Faucon, situé hors du sous-module. |
 | `sim/worlds/axiom_world.sdf` | Scène Gazebo avec monde, capteurs et modèle X500. |
 | `sim/models/gazebo/` | Modèles Gazebo X500 et ressources associées. |
 | `sim/models/mujoco/x500/` | Fichiers XML et ressources X500 pour MuJoCo, sans lanceur fourni. |
